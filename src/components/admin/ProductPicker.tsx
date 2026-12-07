@@ -28,7 +28,7 @@ const ProductPicker = ({ products, value, onChange, placeholder = 'Buscar produc
         >
           {selected ? (
             <>
-              <img src={selected.images?.[0] || selected.image} alt="" decoding="async" className="h-7 w-7 rounded object-cover shrink-0" />
+              <img src={selected.images?.[0] || selected.image} alt={selected.name} decoding="async" className="h-7 w-7 rounded object-cover shrink-0" />
               <span className="truncate flex-1 text-left">{selected.name}</span>
               <span className="text-muted-foreground tabular-nums shrink-0">{formatPrice(selected.price)}</span>
             </>
@@ -60,7 +60,7 @@ const ProductPicker = ({ products, value, onChange, placeholder = 'Buscar produc
                 }}
                 className="flex items-center gap-2"
               >
-                <img src={p.images?.[0] || p.image} alt="" decoding="async" className="h-9 w-9 rounded object-cover shrink-0" />
+                <img src={p.images?.[0] || p.image} alt={p.name} decoding="async" className="h-9 w-9 rounded object-cover shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm">{p.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{p.brand} · {p.category}</p>
