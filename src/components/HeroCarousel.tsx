@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useHeroStore } from '@/stores/heroStore';
 import { useProductStore } from '@/stores/productStore';
 import { getProductUrl } from '@/data/products';
+import Logo from '@/components/Logo';
 
 const HeroCarousel = () => {
   const slides = useHeroStore((s) => s.slides);
@@ -76,7 +77,7 @@ const HeroCarousel = () => {
     >
       {/* Logo */}
       <div className="absolute top-1/2 -translate-y-1/2 left-1/4 -translate-x-1/2 z-20">
-        <img src="/logo.png" alt="AIKEN" className="h-24 sm:h-32 md:h-44 lg:h-64 xl:h-80 w-auto" />
+        <Logo className="h-24 sm:h-32 md:h-44 lg:h-64 xl:h-80 w-auto" />
       </div>
 
       <AnimatePresence mode="wait">
