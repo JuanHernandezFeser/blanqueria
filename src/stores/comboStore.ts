@@ -17,6 +17,7 @@ export interface Combo {
   description?: string;
   price: number;
   image?: string;
+  images?: string[];
   slug?: string;
   active: boolean;
   comboItems: ComboItemRef[];
@@ -36,6 +37,7 @@ export interface ComboInput {
   description?: string;
   price: number;
   image?: string;
+  images?: string[];
   slug?: string;
   comboItems: ComboComponentInput[];
 }

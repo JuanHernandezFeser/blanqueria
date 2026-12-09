@@ -19,7 +19,7 @@ export function getDb(): Database {
 }
 
 function runSilent(db: Database, sql: string) {
-  try { db.run(sql); } catch {}
+  try { db.run(sql); } catch { /* column already exists */ }
 }
 
 function initSchema(db: Database) {
@@ -175,12 +175,14 @@ function initSchema(db: Database) {
       description TEXT DEFAULT '',
       price REAL NOT NULL,
       image TEXT DEFAULT '',
+      images_json TEXT DEFAULT '[]',
       slug TEXT,
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now'))
     )
   `);
+  runSilent(db, 'ALTER TABLE combos ADD COLUMN images_json TEXT DEFAULT \'[]\'');
 
   db.run(`
     CREATE TABLE IF NOT EXISTS combo_items (

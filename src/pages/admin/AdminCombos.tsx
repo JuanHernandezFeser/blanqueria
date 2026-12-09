@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useComboStore, type Combo } from '@/stores/comboStore';
 import { useProductStore } from '@/stores/productStore';
 import { formatPrice } from '@/services/shippingService';
+import { api } from '@/services/api';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
-import { Plus, Trash2, Pencil } from 'lucide-react';
+import { Plus, Trash2, Pencil, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface ComponentRow {
@@ -101,9 +102,11 @@ const AdminCombos = () => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
-  const [image, setImage] = useState('');
+  const [images, setImages] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [rows, setRows] = useState<ComponentRow[]>([emptyRow()]);
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetchCombos();
@@ -114,7 +117,7 @@ const AdminCombos = () => {
     setName('');
     setDescription('');
     setPrice('');
-    setImage('');
+    setImages([]);
     setRows([emptyRow()]);
     fetchAdminProducts();
     setFormOpen(true);
@@ -125,10 +128,29 @@ const AdminCombos = () => {
     setName(combo.name);
     setDescription(combo.description ?? '');
     setPrice(String(combo.price));
-    setImage(combo.image ?? '');
+    setImages(combo.images?.length ? combo.images : combo.image ? [combo.image] : []);
     setRows(combo.comboItems.map((c) => ({ productId: c.productId, variant: c.variant ?? '', color: c.color ?? '', quantity: c.quantity })));
     fetchAdminProducts();
     setFormOpen(true);
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      const { urls } = await api.upload(files);
+      setImages((prev) => [...prev, ...urls]);
+    } catch {
+      toast.error('Error al subir imágenes');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const removeImage = (index: number) => {
+    setImages((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSave = async () => {
@@ -140,7 +162,8 @@ const AdminCombos = () => {
       name: name.trim(),
       description: description.trim() || undefined,
       price: Number(price),
-      image: image.trim() || undefined,
+      image: images[0] || undefined,
+      images,
       comboItems: rows.map((r) => ({
         productId: r.productId,
         variant: r.variant || undefined,
@@ -232,7 +255,11 @@ const AdminCombos = () => {
                     try {
                       await updateCombo(combo.id, {
                         name: combo.name,
+                        description: combo.description,
                         price: combo.price,
+                        image: combo.image,
+                        images: combo.images,
+                        slug: combo.slug,
                         active: checked,
                         comboItems: combo.comboItems.map((c) => ({
                           productId: c.productId,
@@ -294,14 +321,32 @@ const AdminCombos = () => {
             </div>
 
             <div>
-              <label className="block font-body text-xs uppercase tracking-widest text-muted-foreground mb-2">Imagen (URL)</label>
-              <input
-                type="text"
-                value={image}
-                onChange={(e) => setImage(e.target.value)}
-                placeholder="https://..."
-                className="w-full rounded-md border border-accent bg-background px-3 py-2.5 text-sm font-body text-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
-              />
+              <label className="block font-body text-xs uppercase tracking-widest text-muted-foreground mb-2">Imágenes</label>
+              {images.length > 0 && (
+                <div className="grid grid-cols-4 gap-2 mb-3">
+                  {images.map((img, idx) => (
+                    <div key={idx} className="relative aspect-square rounded-md overflow-hidden bg-muted group">
+                      <img src={img} alt={`Combo — imagen ${idx + 1}`} decoding="async" className="h-full w-full object-cover" />
+                      <button type="button" onClick={() => removeImage(idx)} className="absolute top-1 right-1 rounded-full bg-background/80 backdrop-blur-sm p-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <X className="h-3 w-3 text-foreground" />
+                      </button>
+                      {idx === 0 && (
+                        <span className="absolute bottom-1 left-1 bg-foreground/80 text-background text-[9px] px-1.5 py-0.5 rounded font-body">Principal</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleImageUpload} className="hidden" />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                className="flex items-center gap-2 w-full rounded-md border border-dashed border-accent px-4 py-3 text-sm font-body text-muted-foreground hover:text-foreground hover:border-foreground transition-colors disabled:opacity-50"
+              >
+                <Upload className="h-4 w-4" />
+                <span>{uploading ? 'Subiendo...' : 'Subir imágenes desde tu dispositivo'}</span>
+              </button>
             </div>
 
             <div>
@@ -311,7 +356,7 @@ const AdminCombos = () => {
 
             <button
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || uploading}
               className="w-full rounded-md bg-foreground py-2.5 text-sm font-medium text-background font-body hover:opacity-90 transition-opacity disabled:opacity-50"
             >
               {saving ? 'Guardando...' : editingId ? 'Guardar cambios' : 'Crear combo'}

@@ -5,7 +5,7 @@ import { computeComboStock, computeComboWeight, type ComboComponent } from '../s
 
 export interface ComboRow {
   id: string; name: string; description: string; price: number; image: string;
-  slug: string; active: number; created_at: string;
+  images_json: string; slug: string; active: number; created_at: string;
 }
 
 export interface ComboItemRow {
@@ -15,6 +15,34 @@ export interface ComboItemRow {
 
 export interface ComboProductLike {
   id: string; name: string; stock: number; weight: number; variant_stock_json?: string;
+  image?: string; images_json?: string;
+}
+
+function parseImages(raw?: string | null): string[] {
+  try {
+    const parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
+  } catch {
+    return [];
+  }
+}
+
+function uniqueImages(images: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of images) {
+    const url = String(value).trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    out.push(url);
+  }
+  return out;
+}
+
+function comboOwnImages(row: ComboRow): string[] {
+  const images = uniqueImages(parseImages(row.images_json));
+  if (images.length > 0) return images;
+  return row.image ? [row.image] : [];
 }
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -54,7 +82,7 @@ export async function loadComboProducts(
   let productsById = new Map<string, ComboProductLike>();
   if (comboRows.length > 0) {
     const productRows = await db.prepare(
-      'SELECT id, name, stock, weight, variant_stock_json FROM products'
+      'SELECT id, name, stock, weight, variant_stock_json, image, images_json FROM products'
     ).all<ComboProductLike>();
     productsById = new Map(productRows.results.map((p) => [p.id, p]));
 
@@ -81,6 +109,7 @@ export function formatComboAdmin(row: ComboRow, items: ReturnType<typeof comboIt
     description: row.description || undefined,
     price: row.price,
     image: row.image || undefined,
+    images: comboOwnImages(row),
     slug: row.slug || undefined,
     active: row.active === 1,
     comboItems: items,
@@ -92,6 +121,13 @@ export function formatComboAdmin(row: ComboRow, items: ReturnType<typeof comboIt
 export function buildComboProduct(row: ComboRow, items: ReturnType<typeof comboItemViews>, productsById: Map<string, ComboProductLike>) {
   const components = comboComponents(items);
   const slug = row.slug || slugify(row.name);
+  const gallery = uniqueImages([
+    ...comboOwnImages(row),
+    ...items.map((v) => {
+      const product = productsById.get(v.productId);
+      return product ? (product.image || parseImages(product.images_json)[0] || '') : '';
+    }),
+  ]);
   return {
     id: row.id,
     name: row.name,
@@ -101,8 +137,8 @@ export function buildComboProduct(row: ComboRow, items: ReturnType<typeof comboI
     subcategory: undefined,
     price: row.price,
     stock: computeComboStock(components, productsById),
-    image: row.image || '',
-    images: [],
+    image: gallery[0] || '',
+    images: gallery,
     variants: [],
     colors: [],
     variantStock: {},
@@ -138,11 +174,12 @@ interface ComboBodyInput {
   description?: unknown;
   price?: unknown;
   image?: unknown;
+  images?: unknown;
   slug?: unknown;
   comboItems?: unknown;
 }
 
-function validateComboBody(body: ComboBodyInput): { name: string; description: string; price: number; image: string; slug: string; items: BodyItem[] } | { error: string } {
+function validateComboBody(body: ComboBodyInput): { name: string; description: string; price: number; image: string; images: string[]; slug: string; items: BodyItem[] } | { error: string } {
   const name = String(body?.name ?? '').trim();
   const price = Number(body?.price ?? '');
   const items = Array.isArray(body?.comboItems) ? (body.comboItems as BodyItem[]) : [];
@@ -150,11 +187,15 @@ function validateComboBody(body: ComboBodyInput): { name: string; description: s
   if (!Number.isFinite(price) || price < 0) return { error: 'El precio del combo debe ser un número mayor o igual a 0' };
   if (items.length < 2) return { error: 'El combo debe tener al menos 2 componentes' };
   if (items.some((i) => !i?.productId || !i.quantity || i.quantity < 1)) return { error: 'Cada componente debe indicar un producto y una cantidad mayor a 0' };
+  const images = Array.isArray(body?.images)
+    ? uniqueImages(body.images.filter((v): v is string => typeof v === 'string'))
+    : (typeof body?.image === 'string' && body.image.trim() ? [body.image.trim()] : []);
   return {
     name,
     description: String(body?.description ?? ''),
     price,
-    image: String(body?.image ?? ''),
+    image: images[0] || '',
+    images,
     slug: slugify(String(body?.slug !== undefined && body.slug !== '' ? body.slug : body.name)),
     items,
   };
@@ -195,8 +236,8 @@ export async function handleCombos(request: Request, env: Env, _ctx: ExecutionCo
     const id = String(Date.now());
     await env.DB.batch([
       env.DB.prepare(
-        'INSERT INTO combos (id, name, description, price, image, slug, active) VALUES (?, ?, ?, ?, ?, ?, 1)'
-      ).bind(id, validated.name, validated.description, validated.price, validated.image, validated.slug),
+        'INSERT INTO combos (id, name, description, price, image, images_json, slug, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
+      ).bind(id, validated.name, validated.description, validated.price, validated.image, JSON.stringify(validated.images), validated.slug),
       ...insertComboItems(env.DB, id, validated.items),
     ]);
     const { comboRows, itemsByCombo, productsById } = await loadComboProducts(env.DB, { activeOnly: false });
@@ -221,8 +262,8 @@ export async function handleCombos(request: Request, env: Env, _ctx: ExecutionCo
     }
     const stmts: D1PreparedStatement[] = [
       env.DB.prepare(
-        'UPDATE combos SET name = ?, description = ?, price = ?, image = ?, slug = ?, updated_at = datetime(\'now\') WHERE id = ?'
-      ).bind(validated.name, validated.description, validated.price, validated.image, validated.slug, comboMatch[1]),
+        'UPDATE combos SET name = ?, description = ?, price = ?, image = ?, images_json = ?, slug = ?, updated_at = datetime(\'now\') WHERE id = ?'
+      ).bind(validated.name, validated.description, validated.price, validated.image, JSON.stringify(validated.images), validated.slug, comboMatch[1]),
       env.DB.prepare('DELETE FROM combo_items WHERE combo_id = ?').bind(comboMatch[1]),
       ...insertComboItems(env.DB, comboMatch[1], validated.items),
     ];
